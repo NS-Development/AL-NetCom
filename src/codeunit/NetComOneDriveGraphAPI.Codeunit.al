@@ -23,6 +23,8 @@ codeunit 50104 "NetCom One Drive Graph API"
                     NetComOneDriveGraphAPI.UploadFile(NetComCustomerPriceService2);
                 until NetComCustomerPriceService.Next() = 0;
 
+            NetComOneDriveGraphAPI.UploadMasterDataFileInload();
+
             NetComInloadService.Reset();
             NetComInloadService.SetRange(Export, true);
             if NetComInloadService.FindSet() then
@@ -50,6 +52,28 @@ codeunit 50104 "NetCom One Drive Graph API"
                 NetComCustomerPriceService.Modify(true);
             end;
         end;
+    end;
+
+    procedure UploadMasterDataFileInload()
+    var
+        NetComOneDriveSetup2: Record "NetCom OneDrive Setup";
+        TempBlob: Codeunit "Temp Blob";
+        OutStream: OutStream;
+        Filename: Text;
+    begin
+        TempBlob.CreateOutStream(OutStream);
+
+        NetComOneDriveSetup2.Get();
+        if NetComOneDriveSetup2."Inload MD Export" then
+            if NetComOneDriveSetup2."Inload MD Document Ref. ID".ExportStream(OutStream) then begin
+                Filename := 'Business Central/' + CompanyName + '/Inload_MasterData.' + 'csv';
+                if PutFile(Filename, TempBlob.CreateInStream()) then begin
+                    NetComOneDriveSetup2.Get();
+                    NetComOneDriveSetup2.Validate("Inload MD Latest Export", CurrentDateTime);
+                    NetComOneDriveSetup2.Validate("Inload MD Export", false);
+                    NetComOneDriveSetup2.Modify(true);
+                end;
+            end;
     end;
 
     procedure UploadFileInload(var NetComInloadService: Record "NetCom Inload Service")

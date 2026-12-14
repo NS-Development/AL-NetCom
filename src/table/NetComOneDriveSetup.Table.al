@@ -33,6 +33,26 @@ table 50102 "NetCom OneDrive Setup"
             DataClassification = ToBeClassified;
             Caption = 'Authentication User';
         }
+        field(20; "Inload MD Export Interval"; Enum "NetCom Time Interval")
+        {
+            DataClassification = ToBeClassified;
+            Caption = 'Inload Master Data Export Interval';
+        }
+        field(21; "Inload MD Export"; Boolean)
+        {
+            DataClassification = ToBeClassified;
+            Caption = 'Inload Master Data Export';
+        }
+        field(22; "Inload MD Latest Export"; DateTime)
+        {
+            DataClassification = ToBeClassified;
+            Caption = 'Inload Master Data Latest Export';
+        }
+        field(23; "Inload MD Document Ref. ID"; Media)
+        {
+            DataClassification = ToBeClassified;
+            Caption = 'Inload Master Data Document Reference ID';
+        }
     }
 
     keys

@@ -36,6 +36,45 @@ page 50103 "NetCom OneDrive Setup"
                     ToolTip = 'Authentication User';
                 }
             }
+            group(InloadMasterData)
+            {
+                Caption = 'Inload Master Data';
+                field("Inload MD Export Interval"; Rec."Inload MD Export Interval")
+                {
+                    ApplicationArea = All;
+                    ToolTip = 'Inload Master Data Export Interval';
+                }
+                field("Inload MD Export"; Rec."Inload MD Export")
+                {
+                    ApplicationArea = All;
+                    ToolTip = 'Inload Master Data Export';
+                }
+                field("Inload MD Latest Export"; Rec."Inload MD Latest Export")
+                {
+                    ApplicationArea = All;
+                    ToolTip = 'Inload Master Data Latest Export';
+                }
+            }
+        }
+    }
+
+    actions
+    {
+        area(Processing)
+        {
+            action(ExportMasterData)
+            {
+                ApplicationArea = All;
+                Caption = 'Export Master Data';
+                ToolTip = 'Export Master Data';
+                Image = Export;
+                trigger OnAction()
+                var
+                    NetComInloadService: Codeunit "NetCom Inload Service";
+                begin
+                    NetComInloadService.ExportMasterDataFile(true);
+                end;
+            }
         }
     }
 

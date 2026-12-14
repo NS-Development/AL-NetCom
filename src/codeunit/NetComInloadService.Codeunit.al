@@ -2,7 +2,37 @@ codeunit 50107 "NetCom Inload Service"
 {
     trigger OnRun()
     begin
+        ExportMasterDataFile(false);
         ExportInloadFiles(false);
+    end;
+
+    procedure ExportMasterDataFile(ForceGenerateFile: Boolean)
+    var
+        NetComOneDriveSetup: Record "NetCom OneDrive Setup";
+        MillisecondsToRemove: BigInteger;
+    begin
+        NetComOneDriveSetup.Get();
+        case NetComOneDriveSetup."Inload MD Export Interval" of
+            NetComOneDriveSetup."Inload MD Export Interval"::"0 Hours":
+                MillisecondsToRemove := 0;
+            NetComOneDriveSetup."Inload MD Export Interval"::"4 Hours":
+                MillisecondsToRemove := 14400000;
+            NetComOneDriveSetup."Inload MD Export Interval"::"6 Hours":
+                MillisecondsToRemove := 21600000;
+            NetComOneDriveSetup."Inload MD Export Interval"::"8 Hours":
+                MillisecondsToRemove := 28800000;
+            NetComOneDriveSetup."Inload MD Export Interval"::"1 Day":
+                MillisecondsToRemove := 86400000;
+            NetComOneDriveSetup."Inload MD Export Interval"::"2 Days":
+                MillisecondsToRemove := 172800000;
+            NetComOneDriveSetup."Inload MD Export Interval"::"7 Days":
+                MillisecondsToRemove := 604800000;
+        end;
+        if ExportMasterDataFile(MillisecondsToRemove, ForceGenerateFile) then begin
+            NetComOneDriveSetup.Get();
+            NetComOneDriveSetup."Inload MD Export" := true;
+            NetComOneDriveSetup.Modify(true);
+        end;
     end;
 
     procedure ExportInloadFiles(ForceGenerateFile: Boolean)
@@ -40,6 +70,126 @@ codeunit 50107 "NetCom Inload Service"
                     end;
                 end;
             until NetComInloadService.Next() = 0;
+    end;
+
+    local procedure BuildMasterDataCsv(var CsvBuilder: TextBuilder)
+    var
+        Item: Record Item;
+        NetComWebImpProductData: Record "NetCom Web Imp. Product Data";
+        ItemUnitOfMeasure: Record "Item Unit of Measure";
+        NetComCustItemAssortment: Record "NetCom Cust. Item Assortment";
+        LineBuilder: TextBuilder;
+        SalesText: Text;
+        DeliveryText: Text;
+        DiscontinuedText: Text;
+        BrandText: Text;
+        PcsQty: Decimal;
+        PackQty: Decimal;
+        MinOrderQty: Decimal;
+        LengthMm: Decimal;
+        WidthMm: Decimal;
+        HeightMm: Decimal;
+        VolumeDm3: Decimal;
+    begin
+        Clear(CsvBuilder);
+        CsvBuilder.AppendLine(
+            'EAN;Varenr.;TEKST30 (Tekst);TEKST30;TEKST60;Produktnavn;Salgstekst;Basisenhed;Forpakning 1;Forpakning 2;Bruttovægt inkl. emballage (kg.);Nettovægt (kg.);Volumen i DM3;Længde(MM) i Emballage;Bredde(MM) i Emballage;Højde(MM) i Emballage;Toldnr.;Oprindelsesland;UNSPSC;Udgået erstattes af;Produktbillede;Leverandør URL;Vejledning;Datablad;Leveringstid;Minimumsbestilling;Ordremultiplum;Brand;Udgået;Miljøafgift');
+
+        Item.Reset();
+        Item.SetAutoCalcFields("NSW Exist as Variant");
+        Item.SetFilter(GTIN, '<>%1', '');
+        if Item.FindFirst() then
+            repeat
+                NetComCustItemAssortment.Reset();
+                NetComCustItemAssortment.SetRange("Item No.", Item."No.");
+                NetComCustItemAssortment.SetFilter("Customer No.", '<>%1', '');
+                if not NetComCustItemAssortment.IsEmpty then begin
+                    NetComWebImpProductData.Reset();
+                    NetComWebImpProductData.SetRange("Item No.", Item."No.");
+                    if Item."NSW Exist as Variant" then
+                        NetComWebImpProductData.SetFilter("Webshop Variant ID", '<>%1', 0);
+                    if NetComWebImpProductData.FindFirst() then begin
+                        SalesText := Item.NetComGetSalesText();
+                        PcsQty := GetPcsQuantity(Item, ItemUnitOfMeasure);
+                        PackQty := GetPackQuantity(Item, ItemUnitOfMeasure);
+                        GetStkDimensions(Item, ItemUnitOfMeasure, LengthMm, WidthMm, HeightMm);
+                        VolumeDm3 := CalculateVolumeDm3(LengthMm, WidthMm, HeightMm);
+                        DeliveryText := GetExpectedDeliveryText(Item);
+                        MinOrderQty := GetMinOrderQuantity(Item);
+                        BrandText := NetComWebImpProductData.Brand;
+                        DiscontinuedText := GetDiscontinuedText(Item, NetComWebImpProductData);
+
+                        Clear(LineBuilder);
+                        AppendCsvField(LineBuilder, Item.GTIN);
+                        AppendCsvField(LineBuilder, Item."No.");
+                        AppendCsvField(LineBuilder, Format(Item."NetCom Item Name 30 (Text)"));
+                        AppendCsvField(LineBuilder, Format(Item."NetCom Item Name 30"));
+                        AppendCsvField(LineBuilder, Format(Item."NetCom Item Name 60"));
+                        AppendCsvField(LineBuilder, Item."NetCom Item Name 64");
+                        AppendCsvField(LineBuilder, SalesText);
+                        AppendCsvField(LineBuilder, Item."Base Unit of Measure");
+                        AppendCsvField(LineBuilder, FormatDecimal(PcsQty, 5));
+                        AppendCsvField(LineBuilder, FormatDecimal(PackQty, 5));
+                        AppendCsvField(LineBuilder, FormatDecimal(Item."Gross Weight", 3));
+                        AppendCsvField(LineBuilder, FormatDecimal(Item."Net Weight", 3));
+                        AppendCsvField(LineBuilder, FormatDecimal(VolumeDm3, 3));
+                        AppendCsvField(LineBuilder, FormatDecimal(LengthMm, 2));
+                        AppendCsvField(LineBuilder, FormatDecimal(WidthMm, 2));
+                        AppendCsvField(LineBuilder, FormatDecimal(HeightMm, 2));
+                        AppendCsvField(LineBuilder, Item."Tariff No.");
+                        AppendCsvField(LineBuilder, Item."Country/Region of Origin Code");
+                        AppendCsvField(LineBuilder, Format(Item."NetCom UNSPSC"));
+                        AppendCsvField(LineBuilder, Format(Item."NetCom Expired replaced by"));
+                        AppendCsvField(LineBuilder, NetComWebImpProductData."Website Image Link");
+                        AppendCsvField(LineBuilder, NetComWebImpProductData."Website Link");
+                        AppendCsvField(LineBuilder, Item."NetCom User Manual (URL)");
+                        AppendCsvField(LineBuilder, NetComWebImpProductData."Website File Link");
+                        AppendCsvField(LineBuilder, DeliveryText);
+                        AppendCsvField(LineBuilder, FormatDecimal(MinOrderQty, 2));
+                        AppendCsvField(LineBuilder, '1');
+                        AppendCsvField(LineBuilder, BrandText);
+                        AppendCsvField(LineBuilder, DiscontinuedText);
+                        AppendCsvField(LineBuilder, FormatDecimal(Item."NetCom Environmental Tax", 2));
+
+                        CsvBuilder.AppendLine(LineBuilder.ToText());
+                    end;
+                end;
+            until Item.Next() = 0;
+    end;
+
+    local procedure ExportMasterDataFile(Milliseconds: BigInteger; ForceGenerateFile: Boolean): Boolean
+    var
+        NetComOneDriveSetup: Record "NetCom OneDrive Setup";
+        TempBlob: Codeunit "Temp Blob";
+        OutStream: OutStream;
+        InStream: InStream;
+        CsvBuilder: TextBuilder;
+        FileName: Text;
+        Duration: Duration;
+    begin
+        NetComOneDriveSetup.Get();
+
+        Duration := Milliseconds;
+
+        if ForceGenerateFile or ((CurrentDateTime - Duration) >= NetComOneDriveSetup."Inload MD Latest Export") or (NetComOneDriveSetup."Inload MD Latest Export" = 0DT) then begin
+            BuildMasterDataCsv(CsvBuilder);
+
+            // Use Windows encoding so Danish characters render correctly in Excel/CSV viewers.
+            TempBlob.CreateOutStream(OutStream, TextEncoding::Windows);
+            OutStream.WriteText(CsvBuilder.ToText());
+            TempBlob.CreateInStream(InStream, TextEncoding::Windows);
+
+            FileName := MasterDataFileNameLbl;
+
+            NetComOneDriveSetup.Get();
+            NetComOneDriveSetup."Inload MD Document Ref. ID".ImportStream(InStream, FileName);
+            NetComOneDriveSetup.Modify();
+            Commit();
+
+            exit(true);
+        end;
+
+        exit(false);
     end;
 
     local procedure ExportInloadFile(NetComInloadService: Record "NetCom Inload Service"; Milliseconds: BigInteger; ForceGenerateFile: Boolean): Boolean
@@ -83,28 +233,14 @@ codeunit 50107 "NetCom Inload Service"
     var
         Item: Record Item;
         NetComWebImpProductData: Record "NetCom Web Imp. Product Data";
-        NetComWebImpProductData2: Record "NetCom Web Imp. Product Data";
-        ItemUnitOfMeasure: Record "Item Unit of Measure";
         NetComCustItemAssortment: Record "NetCom Cust. Item Assortment";
-        NSWDeliveryTime: Record "NSW Delivery Time";
         LineBuilder: TextBuilder;
-        SalesText: Text;
-        DeliveryText: Text;
-        DiscontinuedText: Text;
-        BrandText: Text;
-        PcsQty: Decimal;
-        PackQty: Decimal;
-        MinOrderQty: Decimal;
-        LengthMm: Decimal;
-        WidthMm: Decimal;
-        HeightMm: Decimal;
-        VolumeDm3: Decimal;
         DiscountPct: Decimal;
         NetPrice: Decimal;
     begin
         Clear(CsvBuilder);
         CsvBuilder.AppendLine(
-            'EAN;Varenr.;TEKST30 (Tekst);TEKST30;TEKST60;Produktnavn;Salgstekst;Basisenhed;Forpakning 1;Forpakning 2;Bruttovægt inkl. emballage (kg.);Nettovægt (kg.);Volumen i DM3;Længde(MM) i Emballage;Bredde(MM) i Emballage;Højde(MM) i Emballage;Valuta;Bruttopris;Rabat %;Nettopris;Toldnr.;Oprindelsesland;UNSPSC;Udgået erstattes af;Produktbillede;Leverandør URL;Vejledning;Datablad;Leveringstid;Minimumsbestilling;Ordremultiplum;Brand;Udgået;Miljøafgift');
+            'EAN;Varenr.;Valuta;Bruttopris;Rabat %;Nettopris');
 
         NetComCustItemAssortment.Reset();
         NetComCustItemAssortment.SetRange("Customer No.", CustomerNo);
@@ -120,53 +256,16 @@ codeunit 50107 "NetCom Inload Service"
                     if Item."NSW Exist as Variant" then
                         NetComWebImpProductData.SetFilter("Webshop Variant ID", '<>%1', 0);
                     if NetComWebImpProductData.FindFirst() then begin
-                        SalesText := Item.NetComGetSalesText();
-                        PcsQty := GetPcsQuantity(Item, ItemUnitOfMeasure);
-                        PackQty := GetPackQuantity(Item, ItemUnitOfMeasure);
-                        GetStkDimensions(Item, ItemUnitOfMeasure, LengthMm, WidthMm, HeightMm);
-                        VolumeDm3 := CalculateVolumeDm3(LengthMm, WidthMm, HeightMm);
-                        DeliveryText := GetExpectedDeliveryText(Item);
-                        MinOrderQty := GetMinOrderQuantity(Item);
-                        BrandText := NetComWebImpProductData.Brand;
-                        DiscontinuedText := GetDiscontinuedText(Item, NetComWebImpProductData);
                         DiscountPct := GetDiscountPct(CustomerNo, Item);
                         NetPrice := Item."Unit Price" * (1 - (DiscountPct / 100));
 
                         Clear(LineBuilder);
                         AppendCsvField(LineBuilder, Item.GTIN);
                         AppendCsvField(LineBuilder, Item."No.");
-                        AppendCsvField(LineBuilder, Format(Item."NetCom Item Name 30 (Text)"));
-                        AppendCsvField(LineBuilder, Format(Item."NetCom Item Name 30"));
-                        AppendCsvField(LineBuilder, Format(Item."NetCom Item Name 60"));
-                        AppendCsvField(LineBuilder, Item."NetCom Item Name 64");
-                        AppendCsvField(LineBuilder, SalesText);
-                        AppendCsvField(LineBuilder, Item."Base Unit of Measure");
-                        AppendCsvField(LineBuilder, FormatDecimal(PcsQty, 5));
-                        AppendCsvField(LineBuilder, FormatDecimal(PackQty, 5));
-                        AppendCsvField(LineBuilder, FormatDecimal(Item."Gross Weight", 3));
-                        AppendCsvField(LineBuilder, FormatDecimal(Item."Net Weight", 3));
-                        AppendCsvField(LineBuilder, FormatDecimal(VolumeDm3, 3));
-                        AppendCsvField(LineBuilder, FormatDecimal(LengthMm, 2));
-                        AppendCsvField(LineBuilder, FormatDecimal(WidthMm, 2));
-                        AppendCsvField(LineBuilder, FormatDecimal(HeightMm, 2));
                         AppendCsvField(LineBuilder, 'DKK');
                         AppendCsvField(LineBuilder, FormatAmount2Decimals(Item."Unit Price"));
                         AppendCsvField(LineBuilder, FormatAmount2Decimals(DiscountPct));
                         AppendCsvField(LineBuilder, FormatAmount2Decimals(NetPrice));
-                        AppendCsvField(LineBuilder, Item."Tariff No.");
-                        AppendCsvField(LineBuilder, Item."Country/Region of Origin Code");
-                        AppendCsvField(LineBuilder, Format(Item."NetCom UNSPSC"));
-                        AppendCsvField(LineBuilder, Format(Item."NetCom Expired replaced by"));
-                        AppendCsvField(LineBuilder, NetComWebImpProductData."Website Image Link");
-                        AppendCsvField(LineBuilder, NetComWebImpProductData."Website Link");
-                        AppendCsvField(LineBuilder, Item."NetCom User Manual (URL)");
-                        AppendCsvField(LineBuilder, NetComWebImpProductData."Website File Link");
-                        AppendCsvField(LineBuilder, DeliveryText);
-                        AppendCsvField(LineBuilder, FormatDecimal(MinOrderQty, 2));
-                        AppendCsvField(LineBuilder, '1');
-                        AppendCsvField(LineBuilder, BrandText);
-                        AppendCsvField(LineBuilder, DiscontinuedText);
-                        AppendCsvField(LineBuilder, FormatDecimal(Item."NetCom Environmental Tax", 2));
 
                         CsvBuilder.AppendLine(LineBuilder.ToText());
                     end;
@@ -514,4 +613,5 @@ codeunit 50107 "NetCom Inload Service"
 
     var
         InloadFileNameLbl: Label 'Inload_%1.csv', Comment = '%1 = Customer No.';
+        MasterDataFileNameLbl: Label 'Inload_MasterData.csv';
 }
